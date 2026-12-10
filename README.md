@@ -2,7 +2,7 @@
 
 ESP32-S3 based dual DC motor driver board (DRV8874) for a ROS2 diff-drive robot.
 
-> **Status:** Design phase. Rev A schematic in progress (Altium Designer). Firmware development starts in parallel on an ESP32-S3 DevKit + off-the-shelf driver modules.
+> **Status:** Design phase. Rev A schematic in progress (Altium Designer): motor driver sheet done ([PDF](hardware/schematic/Motor_Driver.pdf)). Firmware development starts in parallel on an ESP32-S3 DevKit + off-the-shelf driver modules.
 
 ## Goal
 
@@ -15,8 +15,9 @@ A single, compact board that drives the left and right wheels of a differential-
 | MCU | ESP32-S3-WROOM-1 module, native USB (no USB-UART bridge), EN/BOOT buttons |
 | Motor drivers | 2 × TI DRV8874 (one per motor), PWM (IN/IN) control |
 | Motors | 2 × JGB37-520 12 V gear motors with hall encoders |
-| Current sensing | DRV8874 IPROPI → ESP32 ADC, hardware current limit via VREF (~2 A) |
-| Encoders | ESP32 PCNT hardware counters, ×4 quadrature decoding |
+| Current sensing | DRV8874 IPROPI → ESP32 ADC, hardware current limit via VREF (~2 A), cycle-by-cycle chopping, latched OCP |
+| Encoders | Powered at 3.3 V (no level shifting), ESP32 PCNT hardware counters, ×4 quadrature decoding |
+| Motor connectors | 2 × JST XH 6-pin (M+, M−, A, B, 3.3 V, GND) |
 | Power input | 3S Li-ion (12 V nominal, 12.6 V full) |
 | Protection | P-MOSFET reverse-polarity protection + fuse |
 | Logic supply | Buck converter 12 V → 3.3 V |
@@ -40,7 +41,7 @@ A single, compact board that drives the left and right wheels of a differential-
 
 ```
 docs/design-notes.md   Design decisions and calculations (motor, driver, encoder)
-hardware/              Altium project (coming with Rev A)
+hardware/schematic/    Schematic sheets (PDF + Altium sources)
 firmware/              ESP32-S3 firmware: PWM, encoder, PID, micro-ROS (coming)
 ```
 
@@ -52,7 +53,8 @@ firmware/              ESP32-S3 firmware: PWM, encoder, PID, micro-ROS (coming)
 - [ ] Power block (RPP, fuse, buck, battery sensing)
 - [ ] ESP32-S3 pin assignment
 - [ ] CAN and connectors
-- [ ] Rev A schematic (hierarchical sheets) and layout
+- [x] Motor driver schematic sheet (2 × DRV8874, connectors)
+- [ ] Rev A schematic (remaining hierarchical sheets) and layout
 - [ ] Firmware on DevKit: PWM, encoder counting, speed PID
 - [ ] Rev A fabrication, bring-up and test report
 - [ ] micro-ROS integration (`/cmd_vel`, `/odom`) on a diff-drive robot
