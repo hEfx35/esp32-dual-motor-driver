@@ -54,6 +54,7 @@ Living document of design decisions for the ESP32-S3 dual motor driver board (Re
 ### 4.3 Current sense (IPROPI)
 - R_IPROPI = **2.7 kΩ**.
 - Current mirror gain A_IPROPI = 450 µA/A (typ., datasheet) → at 2.3 A: I_IPROPI = 1.035 mA (max 3 mA) → V = 1.035 mA × 2.7 kΩ ≈ **2.8 V**, within the ESP32 ADC range.
+- **IPROPI filter:** 10 nF X7R (C9, C10) in parallel with R_IPROPI, placed next to the IPROPI pin, as recommended by the datasheet. It keeps PWM-edge current spikes from triggering current chopping early and smooths the ADC reading. τ = 2.7 kΩ × 10 nF = 27 µs (vs. 50 µs PWM period at 20 kHz); larger values would slow the current regulation response.
 
 ### 4.4 Hardware current limit (VREF)
 - Divider from 3.3 V: R1 = 10 kΩ (top), R2 = 27 kΩ (bottom) → VREF = 3.3 × 27 / 37 ≈ **2.41 V**.
@@ -135,7 +136,7 @@ Living document of design decisions for the ESP32-S3 dual motor driver board (Re
 
 - **Kart:** ESP32-S3-WROOM-1, 2 × DRV8874, 2 × JGB37-520 12 V enkoderli motor, 3S Li-ion besleme.
 - **Motor:** ~1 A yük, 2.3 A stall, 11 PPR (motor milinde). 65 mm teker ve 0.5 m/s için ~150 RPM → 150–200 RPM versiyon. Sayım/tur = 11 × 4 × oran.
-- **Sürücü (U1 = sol, U2 = sağ, DRV8874PWPR):** Tepe 6 A > 2.3 A. PMODE 10k ile 3.3 V'a → PWM (IN/IN). R_IPROPI = 2.7 kΩ. Tek ortak VREF bölücü 10k/27k → ~2.41 V → ~2 A akım sınırı.
+- **Sürücü (U1 = sol, U2 = sağ, DRV8874PWPR):** Tepe 6 A > 2.3 A. PMODE 10k ile 3.3 V'a → PWM (IN/IN). R_IPROPI = 2.7 kΩ + paralel 10 nF filtre (C9/C10). Tek ortak VREF bölücü 10k/27k → ~2.41 V → ~2 A akım sınırı.
 - **IMODE = 62 kΩ (her sürücüye ayrı):** cycle-by-cycle chopping, kısa devrede çıkışlar kilitlenir (reset: nSLEEP). Stall kapatmaz, sadece sınırlar; stall'ı firmware IPROPI + enkoderle anlar. Not: chopping sırasında nFAULT da low olur, firmware bunu IN durumuyla birlikte yorumlamalı.
 - **Pinler:** nSLEEP ortak + tek 100k pull-down; nFAULT her sürücüye ayrı 10k pull-up.
 - **Kondansatörler:** 100 µF 25 V low-ESR + 0.1 µF 50 V (VM), 22 nF 50 V (CPH-CPL), 0.1 µF 50 V (VCP-VM). DC bias yüzünden 50 V.

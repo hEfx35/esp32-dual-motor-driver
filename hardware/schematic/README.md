@@ -1,15 +1,14 @@
 # Schematic (Rev A)
 
-Altium Designer hierarchical schematic. Each functional block is a separate sheet.
+Altium Designer multi-sheet schematic in a flat structure (no sheet symbols). Each functional block is a separate sheet; Net Identifier Scope is set to **Global**, so net labels with the same name connect across sheets.
 
 | Sheet | Status | Files |
 |---|---|---|
-| Motor driver (2 × DRV8874 + motor/encoder connectors) | Done, validated | [Motor_Driver.pdf](Motor_Driver.pdf) |
+| Motor driver (2 × DRV8874 + motor/encoder connectors) | Done, validated | [Motor_Driver.SchDoc](Motor_Driver.SchDoc), [Motor_Driver.pdf](Motor_Driver.pdf) (PDF predates C9/C10) |
 | Power (RPP, fuse, buck 3.3 V, battery sense) | Planned | – |
 | ESP32-S3 (MCU, USB, buttons, pin assignment) | Planned | – |
 | CAN + expansion connectors | Planned | – |
 
-The Altium source (`Motor_Driver.SchDoc`) will be added next to the PDF.
 
 ![Motor driver sheet](Motor_Driver_preview.png)
 
@@ -22,6 +21,7 @@ The Altium source (`Motor_Driver.SchDoc`) will be added next to the PDF.
 | C2, C6 | Murata GRM188R71H104KA93D, 0.1 µF 50 V X7R | VM local decoupling |
 | C3, C7 | Murata GCE188R71H223MA01D, 22 nF 50 V X7R | CPH–CPL charge pump |
 | C4, C8 | 0603B104K500CT, 0.1 µF 50 V | VCP–VM charge pump |
+| C9, C10 | KEMET C0603C103K5RACTU, 10 nF 50 V X7R | IPROPI filter, parallel to R8 / R14 |
 | R2, R3 | 10 kΩ / 27 kΩ | Shared VREF divider (≈2.41 V) |
 | R8, R14 | 2.7 kΩ | R_IPROPI |
 | R1, R10 | 62 kΩ | IMODE (level 3) |
