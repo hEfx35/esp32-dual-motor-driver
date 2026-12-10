@@ -30,6 +30,8 @@ Living document of design decisions for the ESP32-S3 dual motor driver board (Re
 - Target wheel: 65 mm diameter. For 0.5 m/s: 0.5 / (π × 0.065) ≈ 2.45 rev/s ≈ **147 RPM** → a 150–200 RPM gearbox version is recommended.
 - The gearbox version only changes a firmware constant:
   `counts per wheel revolution = 11 × 4 × gear_ratio` (×4 quadrature decoding).
+- Example, 1:30 gearbox: 11 × 30 = **330 pulses per wheel revolution**, **1320 counts** with ×4 decoding.
+  With a 65 mm wheel: π × 65 mm / 1320 ≈ **0.155 mm per count**.
 
 ## 4. Motor driver: DRV8874 (one per motor)
 
@@ -47,23 +49,42 @@ Living document of design decisions for the ESP32-S3 dual motor driver board (Re
 | 1 | 0 | Forward |
 | 1 | 1 | Brake |
 
-- PMODE pin strapping for IN/IN mode: **(verify)** in the datasheet.
+- PMODE is tri-level: logic low = PH/EN, **logic high = PWM (IN/IN)**, Hi-Z = independent half-bridge. Tied to 3.3 V through **10 kΩ** (R9, R15). The mode is latched when the driver wakes from nSLEEP.
 
 ### 4.3 Current sense (IPROPI)
 - R_IPROPI = **2.7 kΩ**.
-- Current mirror gain 450 µA/A **(verify)** → at 2.3 A: I_IPROPI = 1.035 mA (max 3 mA) → V = 1.035 mA × 2.7 kΩ ≈ **2.8 V**, within the ESP32 ADC range.
+- Current mirror gain A_IPROPI = 450 µA/A (typ., datasheet) → at 2.3 A: I_IPROPI = 1.035 mA (max 3 mA) → V = 1.035 mA × 2.7 kΩ ≈ **2.8 V**, within the ESP32 ADC range.
+- **IPROPI filter:** 10 nF X7R (C9, C10) in parallel with R_IPROPI, placed next to the IPROPI pin, as recommended by the datasheet. It keeps PWM-edge current spikes from triggering current chopping early and smooths the ADC reading. τ = 2.7 kΩ × 10 nF = 27 µs (vs. 50 µs PWM period at 20 kHz); larger values would slow the current regulation response.
 
 ### 4.4 Hardware current limit (VREF)
 - Divider from 3.3 V: R1 = 10 kΩ (top), R2 = 27 kΩ (bottom) → VREF = 3.3 × 27 / 37 ≈ **2.41 V**.
 - I_limit = VREF / (A_IPROPI × R_IPROPI) = 2.41 / (450 µA/A × 2.7 kΩ) ≈ **1.98 A**.
-- VREF allowed range: **(verify)**.
+- VREF recommended range 0–3.6 V (datasheet) → 2.41 V is OK.
+- **One divider (R2/R3) is shared by both drivers** (net `VREF`): same limit for both motors, two fewer resistors.
 
-### 4.5 Control and status pins
-- **nSLEEP:** one ESP32 GPIO shared by both drivers, with a pull-down resistor. Motors stay off during boot/reset and the line works as a software emergency stop.
-- **nFAULT:** open-drain, pulled up to 3.3 V, read by an ESP32 GPIO (fault = low).
-- **VM decoupling:** 0.1 µF ceramic next to the VM pin + ~100 µF ≥ 25 V bulk capacitor.
+### 4.5 Overcurrent / chopping mode (IMODE)
+- IMODE is quad-level. Chosen: **62 kΩ to GND (level 3)** → cycle-by-cycle current chopping at the VREF limit + overcurrent protection with **outputs latched off**.
 
-### 4.6 Thermal estimate
+| IMODE | Chopping | Overcurrent response |
+|---|---|---|
+| GND | Fixed off-time | Auto retry |
+| 20 kΩ | Cycle-by-cycle | Auto retry |
+| **62 kΩ** | **Cycle-by-cycle** | **Latched off** |
+| Hi-Z | Fixed off-time | Latched off |
+
+- Rationale: a stall at start-up or on a slope must **not** shut the motor down, it is only current-limited (~2 A). The firmware detects a real stall from IPROPI + encoder (high current, no counts) and decides. A short circuit (OCP) is a real fault, so outputs latch off; reset by toggling `MOT_nSLEEP` (or removing VM).
+- **One 62 kΩ resistor per driver** (R1, R10) on separate nets `M1_IMODE` / `M2_IMODE`. A shared resistor would put both IMODE pins in parallel and shift the detected level.
+- 62 kΩ ±1% is inside the datasheet window (57.6–66.4 kΩ).
+- **Firmware note:** in cycle-by-cycle mode the driver also pulls **nFAULT low while it is chopping** (indicator only, no functional effect). So nFAULT low ≠ fault by itself; the firmware must read it together with the IN states / IPROPI. A latched OCP keeps nFAULT low until reset.
+
+### 4.6 Control and status pins
+- **nSLEEP:** one ESP32 GPIO shared by both drivers (net `MOT_nSLEEP`), a single **100 kΩ** pull-down (R7). Motors stay off during boot/reset and the line works as a software emergency stop.
+- Side effect: resetting a latched fault on one driver also restarts the other one (acceptable for a diff-drive robot, both wheels should stop anyway).
+- **nFAULT:** open-drain, **separate net per driver** (`M1_nFAULT`, `M2_nFAULT`), each with its own 10 kΩ pull-up to 3.3 V (R4, R11), so the ESP32 knows which motor faulted.
+- **VM decoupling (per driver):** Panasonic EEUFM1E101B 100 µF 25 V low-ESR electrolytic (C1, C5) + Murata GRM188R71H104KA93D 0.1 µF 50 V X7R (C2, C6) next to the VM pin.
+- **Charge pump:** CPH–CPL 22 nF 50 V (C3, C7), VCP–VM 0.1 µF 50 V (C4, C8). 50 V parts chosen because of the DC-bias capacitance drop of small MLCCs at 12–24 V.
+
+### 4.7 Thermal estimate
 - R_DS(on) (HS + LS) = 120 + 120 mΩ max at 25 °C → 0.24 Ω.
 - At 1 A: P = 1² × 0.24 = **0.24 W**; with R_θJA ≈ 40 °C/W **(verify, layout-dependent)** → ~10 °C rise.
 - At stall (2.3 A): P ≈ 1.27 W → ~50 °C rise. Still safe, and the ~2 A current limit caps it further.
@@ -73,10 +94,24 @@ Living document of design decisions for the ESP32-S3 dual motor driver board (Re
 
 - Signals are unidirectional (encoder → MCU), counted by the ESP32 **PCNT** hardware unit instead of interrupts.
 - Worst case: ~10,000 RPM no-load on the motor shaft → 10,000 / 60 × 11 × 4 ≈ **7,300 counts/s**, far below PCNT limits.
-- Output type assumed open-collector → A/B pulled up to 3.3 V, no level shifter needed.
-  - If the encoder module has on-board 5 V pull-ups: add a Schmitt-trigger buffer (e.g. 74LVC14) to bring the signal to 3.3 V.
-- Encoder supply: 5 V LDO (~20 mA total). Not needed if the encoder works reliably at 3.3 V.
-- Connector per motor: 6 pins (M+, M−, VCC, GND, A, B); 2 connectors in total.
+- **Encoder supply: 3.3 V** (the JGB37-520 encoder datasheet allows 3.3–5 V). Signals are therefore already 3.3 V logic → **no 5 V regulator and no level shifter**.
+- A/B pulled up to 3.3 V with 10 kΩ (R5, R6, R12, R13).
+
+### 5.1 Motor connector
+- **JST B6B-XH-AM(LF)(SN)** (J1 = M1, J2 = M2), 3 A per pin > 2.3 A stall. Mating housing XHP-6 with SXH-series crimp contacts.
+- Pin order matches the motor's cable, so the stock cable can be re-crimped straight:
+
+| Pin | Signal | Wire colour |
+|---|---|---|
+| 1 | M+ (OUT1) | Red |
+| 2 | M− (OUT2) | White |
+| 3 | ENC_A | Yellow |
+| 4 | ENC_B | Green |
+| 5 | 3.3 V | Blue |
+| 6 | GND | Black |
+
+### 5.2 Passives
+- 0603 is the standard size. Resistors ±1% thin/thick film (Stackpole RMCF / Yageo RT, AC, AF series in the current sheet).
 
 ## 6. Layout guidelines
 
@@ -88,10 +123,12 @@ Living document of design decisions for the ESP32-S3 dual motor driver board (Re
 
 ## 7. Open items
 
-- [ ] Confirm 450 µA/A IPROPI gain, R_θJA, VREF range and PMODE strapping in the DRV8874 datasheet.
-- [ ] Measure encoder output type (open-collector vs. push-pull/pull-up) and 3.3 V operation on the real motor.
-- [ ] Next blocks: power, ESP32-S3 pin assignment, CAN, connectors.
-- [ ] Altium schematic with hierarchical sheets.
+- [x] Confirm IPROPI gain (450 µA/A), VREF range (0–3.6 V), PMODE and IMODE levels in the DRV8874 datasheet.
+- [x] Motor driver sheet drawn and ERC-checked ([hardware/schematic/Motor_Driver.pdf](../hardware/schematic/Motor_Driver.pdf)).
+- [ ] R_θJA depends on layout, check after Rev A layout.
+- [ ] Verify the 3.3 V encoder supply on the real motor (clean A/B edges at full speed).
+- [ ] Check the electrolytic footprint polarity (C1, C5): the + pad on the PCB footprint must match the + side of the symbol.
+- [ ] Next sheets: power, ESP32-S3 pin assignment, CAN, connectors. Convert the motor sheet's net labels to sheet ports when connecting.
 
 ---
 
@@ -99,6 +136,10 @@ Living document of design decisions for the ESP32-S3 dual motor driver board (Re
 
 - **Kart:** ESP32-S3-WROOM-1, 2 × DRV8874, 2 × JGB37-520 12 V enkoderli motor, 3S Li-ion besleme.
 - **Motor:** ~1 A yük, 2.3 A stall, 11 PPR (motor milinde). 65 mm teker ve 0.5 m/s için ~150 RPM → 150–200 RPM versiyon. Sayım/tur = 11 × 4 × oran.
-- **Sürücü:** Tepe 6 A > 2.3 A. IN/IN PWM modu. R_IPROPI = 2.7 kΩ (2.3 A'de ~2.8 V). VREF 10k/27k → ~2.41 V → akım sınırı ~2 A. nSLEEP ortak + pull-down, nFAULT open-drain + 3.3 V pull-up. Isınma 1 A'de ~10 °C, stall'da ~50 °C.
-- **Enkoder:** PCNT ile donanım sayacı, open-collector varsayımıyla 3.3 V pull-up. Motor başına 6 pinli konnektör.
-- **Doğrulanacaklar:** 450 µA/A, R_θJA, VREF aralığı, PMODE; enkoder çıkış tipi ölçülecek.
+- **Sürücü (U1 = sol, U2 = sağ, DRV8874PWPR):** Tepe 6 A > 2.3 A. PMODE 10k ile 3.3 V'a → PWM (IN/IN). R_IPROPI = 2.7 kΩ + paralel 10 nF filtre (C9/C10). Tek ortak VREF bölücü 10k/27k → ~2.41 V → ~2 A akım sınırı.
+- **IMODE = 62 kΩ (her sürücüye ayrı):** cycle-by-cycle chopping, kısa devrede çıkışlar kilitlenir (reset: nSLEEP). Stall kapatmaz, sadece sınırlar; stall'ı firmware IPROPI + enkoderle anlar. Not: chopping sırasında nFAULT da low olur, firmware bunu IN durumuyla birlikte yorumlamalı.
+- **Pinler:** nSLEEP ortak + tek 100k pull-down; nFAULT her sürücüye ayrı 10k pull-up.
+- **Kondansatörler:** 100 µF 25 V low-ESR + 0.1 µF 50 V (VM), 22 nF 50 V (CPH-CPL), 0.1 µF 50 V (VCP-VM). DC bias yüzünden 50 V.
+- **Enkoder:** 3.3 V ile besleniyor → 5 V regülatör ve seviye dönüştürücü yok. 1:30 redüktörde 1320 sayım/tur, 65 mm tekerde ~0.155 mm/sayım.
+- **Konnektör:** JST XH 6 pin (B6B-XH-AM), motor kablo sırasıyla: M+, M−, A, B, 3.3 V, GND.
+- **Şematik:** [hardware/schematic/Motor_Driver.pdf](../hardware/schematic/Motor_Driver.pdf).
