@@ -4,7 +4,7 @@ Altium Designer multi-sheet schematic in a flat structure (no sheet symbols). Ea
 
 | Sheet | Status | Files |
 |---|---|---|
-| Motor driver (2 × DRV8874 + motor/encoder connectors) | Done, validated | [Motor_Driver.SchDoc](Motor_Driver.SchDoc), [Motor_Driver.pdf](Motor_Driver.pdf) (PDF predates C9/C10) |
+| Motor driver (2 × DRV8874 + motor/encoder connectors) | Done, validated | [Motor_Driver.SchDoc](Motor_Driver.SchDoc), [Motor_Driver.pdf](Motor_Driver.pdf) |
 | Power (RPP, fuse, buck 3.3 V, battery sense) | Planned | – |
 | ESP32-S3 (MCU, USB, buttons, pin assignment) | Planned | – |
 | CAN + expansion connectors | Planned | – |
